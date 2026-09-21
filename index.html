@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>Water</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="stage">
+      <div class="device" id="device">
+        <canvas id="water"></canvas>
+        <div class="pct" id="pct">15%</div>
+        <div class="ui">
+          <div class="quick-add">
+            <button type="button" data-add="150">+ 150 ml</button>
+            <button type="button" data-add="250">+ 250 ml</button>
+          </div>
+        </div>
+        <div class="hint" id="hint">Tilt the phone · tap the water</div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,113 @@
+:root {
+  color-scheme: dark;
+  --air-top: #063743;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: #0b0c0e;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI",
+    sans-serif;
+  user-select: none;
+}
+
+.stage {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+}
+
+.device {
+  position: relative;
+  width: min(402px, 100vw);
+  height: min(874px, 100dvh);
+  overflow: hidden;
+  background: var(--air-top);
+  isolation: isolate;
+}
+
+@media (min-width: 500px) {
+  .device {
+    border-radius: 44px;
+    box-shadow:
+      0 0 0 10px #1c1d20,
+      0 0 0 12px #3a3b40,
+      0 40px 80px rgba(0, 0, 0, 0.55);
+  }
+}
+
+canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+}
+
+.pct {
+  display: none;
+}
+
+.ui {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  pointer-events: none;
+  padding: 0 20px calc(28px + env(safe-area-inset-bottom));
+}
+
+.quick-add {
+  pointer-events: auto;
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+
+.quick-add button {
+  border: 0;
+  color: #f7fdff;
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px);
+  border-radius: 999px;
+  padding: 10px 18px;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.quick-add button:active {
+  transform: scale(0.97);
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 88px;
+  z-index: 2;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.4);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+
+.hint.hide {
+  opacity: 0;
+}
