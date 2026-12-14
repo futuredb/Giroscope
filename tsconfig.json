@@ -13,5 +13,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/main.ts", "src/water.ts", "src/shaders.ts"]
+  "include": ["src"]
 }

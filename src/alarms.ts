@@ -1,17 +1,25 @@
+import * as THREE from "three";
+
 const device = document.getElementById("device") as HTMLElement;
-const scene = document.getElementById("scene") as HTMLElement;
+const portrait = document.getElementById("portrait") as HTMLElement;
+const canvas = document.getElementById("gl") as HTMLCanvasElement;
 const mast = document.getElementById("mast") as HTMLElement;
 const hint = document.getElementById("hint") as HTMLElement;
-const shirt = document.getElementById("shirt") as SVGGElement;
-const person = document.getElementById("person") as SVGGElement;
-const face = document.getElementById("face") as SVGGElement;
-const cap = document.getElementById("cap") as SVGGElement;
-const mark = document.getElementById("cap-mark") as SVGRectElement;
-const earL = document.getElementById("ear-left") as SVGGElement;
-const earR = document.getElementById("ear-right") as SVGGElement;
-const visorFront = document.getElementById("visor-front") as SVGGElement;
-const visorLeft = document.getElementById("visor-left") as SVGGElement;
-const visorRight = document.getElementById("visor-right") as SVGGElement;
+
+const renderer = new THREE.WebGLRenderer({
+  canvas,
+  antialias: true,
+  alpha: true,
+});
+renderer.setClearColor(0xffffff, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
+camera.position.z = 6.2;
+
+const group = new THREE.Group();
+scene.add(group);
 
 let targetX = 0;
 let targetY = 0;
@@ -20,6 +28,14 @@ let y = 0;
 let motionEnabled = false;
 let hintHidden = false;
 let lastT = performance.now();
+
+function clamp(n: number, a: number, b: number) {
+  return Math.max(a, Math.min(b, n));
+}
+
+function damp(current: number, target: number, lambda: number, dt: number) {
+  return current + (target - current) * (1 - Math.exp(-lambda * dt));
+}
 
 function hideHint() {
   if (hintHidden) return;
@@ -43,15 +59,11 @@ async function enableMotion() {
   }
 }
 
-function clamp(n: number, a: number, b: number) {
-  return Math.max(a, Math.min(b, n));
-}
-
 window.addEventListener("deviceorientation", (e) => {
   if (e.gamma == null || e.beta == null) return;
   motionEnabled = true;
-  targetX = clamp(e.gamma / 28, -1, 1);
-  targetY = clamp((e.beta - 55) / 38, -1, 1);
+  targetX = clamp(e.gamma / 36, -1, 1);
+  targetY = clamp((e.beta - 55) / 48, -1, 1);
   hideHint();
 });
 
@@ -67,46 +79,178 @@ device.addEventListener("pointerdown", () => {
   hideHint();
 });
 
-function xf(
-  node: Element,
-  ox: number,
-  oy: number,
-  rot = 0,
-  sx = 1,
-  sy = 1,
-  cx = 0,
-  cy = 0,
-) {
-  node.setAttribute(
-    "transform",
-    `translate(${ox.toFixed(2)} ${oy.toFixed(2)}) translate(${cx} ${cy}) rotate(${rot.toFixed(2)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)}) translate(${-cx} ${-cy})`,
-  );
+function resize() {
+  const { width, height } = portrait.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(width, height, false);
+  camera.aspect = width / Math.max(1, height);
+  camera.updateProjectionMatrix();
 }
 
+resize();
+window.addEventListener("resize", resize);
+
+const LAYERS = ["full", "staff", "cape", "hat", "pipe"] as const;
+type LayerName = (typeof LAYERS)[number];
+
+const LAYER_PARALLAX: Record<LayerName, { x: number; y: number; z: number }> = {
+  full: { x: 0.04, y: 0.02, z: 0 },
+  staff: { x: 0.09, y: 0.03, z: 0.04 },
+  cape: { x: 0.07, y: 0.025, z: 0.02 },
+  hat: { x: 0.065, y: 0.035, z: 0.08 },
+  pipe: { x: 0.08, y: 0.025, z: 0.1 },
+};
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+function overlayLayer(
+  r: number,
+  g: number,
+  b: number,
+  lx: number,
+  ly: number,
+): LayerName | null {
+  if (r > 240 && g > 240 && b > 240) return null;
+  const red = r > 145 && r > g + 28 && r > b + 28;
+  const gold = r > 175 && g > 125 && b < 95 && r > g;
+  const brown =
+    r > 88 && g > 42 && b < 95 && r > b + 18 && g < r * 0.88 && !red;
+  const lining = r < 90 && g > 35 && g < 130 && b > 28 && b < 110 && r < g;
+  const lum = (r + g + b) / 3;
+
+  if (red || (lum < 70 && ly < 0.42 && lx > 0.22 && lx < 0.78)) {
+    return ly < 0.46 ? "hat" : "cape";
+  }
+  if (gold || lining) return "cape";
+  if (brown) {
+    if (lx < 0.37) return "staff";
+    if (ly > 0.32 && ly < 0.64 && lx > 0.42) return "pipe";
+    return lx < 0.44 ? "staff" : "pipe";
+  }
+  return null;
+}
+
+function splitLayers(img: HTMLImageElement) {
+  const w = img.width;
+  const h = img.height;
+  const src = document.createElement("canvas");
+  src.width = w;
+  src.height = h;
+  const sctx = src.getContext("2d")!;
+  sctx.drawImage(img, 0, 0);
+  const { data } = sctx.getImageData(0, 0, w, h);
+  const frameW = w / 3;
+
+  const out = Object.fromEntries(
+    LAYERS.map((name) => {
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d")!;
+      const image = ctx.createImageData(w, h);
+      return [name, { canvas: c, ctx, image }];
+    }),
+  ) as Record<
+    LayerName,
+    { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; image: ImageData }
+  >;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const p = i / 4;
+    const px = p % w;
+    const py = Math.floor(p / w);
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    if (r > 240 && g > 240 && b > 240) continue;
+
+    const dFull = out.full.image.data;
+    dFull[i] = r;
+    dFull[i + 1] = g;
+    dFull[i + 2] = b;
+    dFull[i + 3] = 255;
+
+    const frame = Math.min(2, Math.floor(px / frameW));
+    const lx = (px - frame * frameW) / frameW;
+    const ly = py / h;
+    const overlay = overlayLayer(r, g, b, lx, ly);
+    if (!overlay) continue;
+    const d = out[overlay].image.data;
+    d[i] = r;
+    d[i + 1] = g;
+    d[i + 2] = b;
+    d[i + 3] = 255;
+  }
+
+  for (const name of LAYERS) {
+    out[name].ctx.putImageData(out[name].image, 0, 0);
+  }
+  return out;
+}
+
+function centerTexture(source: HTMLCanvasElement) {
+  const map = new THREE.CanvasTexture(source);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.ClampToEdgeWrapping;
+  map.wrapT = THREE.ClampToEdgeWrapping;
+  map.repeat.set(1 / 3, 1);
+  map.offset.set(1 / 3, 0);
+  map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  map.needsUpdate = true;
+  return map;
+}
+
+const image = await loadImage("/frog.jpg");
+const split = splitLayers(image);
+
+const frameW = image.width / 3;
+const frameH = image.height;
+const height = 4.85;
+const width = height * (frameW / frameH);
+const geometry = new THREE.PlaneGeometry(width, height);
+const layerMeshes = {} as Record<LayerName, THREE.Mesh>;
+
+LAYERS.forEach((name, order) => {
+  const mat = new THREE.MeshBasicMaterial({
+    map: centerTexture(split[name].canvas),
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(geometry, mat);
+  mesh.renderOrder = order;
+  mesh.position.z = LAYER_PARALLAX[name].z;
+  group.add(mesh);
+  layerMeshes[name] = mesh;
+});
+
 function tick(now: number) {
-  const dt = Math.min(0.033, (now - lastT) / 1000);
+  const dt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
-  const k = Math.min(1, dt * 9);
-  x += (targetX - x) * k;
-  y += (targetY - y) * k;
 
-  scene.style.transform = `rotateY(${x * 14}deg) rotateX(${-y * 7}deg) translate3d(${x * 6}px, ${y * 5}px, 0)`;
-  mast.style.transform = `translate3d(${x * 5}px, ${y * 3}px, 0)`;
+  x = damp(x, targetX, 3.2, dt);
+  y = damp(y, targetY, 3.2, dt);
 
-  xf(shirt, x * -6, y * 9);
-  xf(person, x * 4, y * 4);
-  xf(face, x * 16, y * 5);
-  xf(cap, x * 2, y * 1);
+  for (const name of LAYERS) {
+    const mesh = layerMeshes[name];
+    const p = LAYER_PARALLAX[name];
+    mesh.position.x = x * p.x;
+    mesh.position.y = -y * p.y;
+  }
 
-  const t = clamp((Math.abs(x) - 0.08) / 0.42, 0, 1);
-  visorFront.style.opacity = String(1 - t);
-  visorLeft.style.opacity = String(x < 0 ? t : 0);
-  visorRight.style.opacity = String(x > 0 ? t : 0);
-  mark.style.opacity = String(clamp(1 - Math.abs(x) * 0.85, 0.2, 1));
+  group.rotation.y = x * 0.055;
+  group.rotation.x = -y * 0.025;
+  mast.style.transform = `translate3d(${(x * 3).toFixed(2)}px, ${(y * 2).toFixed(2)}px, 0)`;
 
-  xf(earL, 0, 0, x * 40, clamp(1 - x * 0.62, 0.28, 1.18), 1, 100, 218);
-  xf(earR, 0, 0, x * 40, clamp(1 + x * 0.62, 0.28, 1.18), 1, 290, 218);
-
+  renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
 
